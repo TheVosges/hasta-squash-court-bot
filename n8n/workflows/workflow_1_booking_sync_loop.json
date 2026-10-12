@@ -1,0 +1,263 @@
+{
+  "name": "Workflow 1: The Booking Sync Loop",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 18 * * 1,4,5,6,0"
+            }
+          ]
+        }
+      },
+      "id": "e1f13b69-8f0a-4841-8933-289524fa9001",
+      "name": "Schedule Trigger (Thu-Mon 18:00)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Step 1: Calculate upcoming Tuesday's date (YYYY-MM-DD)\nconst now = new Date();\nconst dayOfWeek = now.getDay(); // Sunday=0, Monday=1, Tuesday=2, Wednesday=3, Thursday=4, Friday=5, Saturday=6\n\n// Calculate days until next Tuesday\nlet daysUntilTuesday = (2 - dayOfWeek + 7) % 7;\nif (daysUntilTuesday === 0) {\n  // If today is Tuesday at 18:00, upcoming Tuesday is next week\n  daysUntilTuesday = 7;\n}\n\nconst nextTuesday = new Date(now);\nnextTuesday.setDate(now.getDate() + daysUntilTuesday);\nconst targetDate = nextTuesday.toISOString().split('T')[0];\n\nreturn [{\n  json: {\n    targetDate: targetDate,\n    calculatedAt: now.toISOString(),\n    daysUntilTuesday: daysUntilTuesday\n  }\n}];"
+      },
+      "id": "4b63529a-df62-4318-8a8f-287baae99002",
+      "name": "Calculate Upcoming Tuesday",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.PLAYWRIGHT_API_URL || 'http://playwright-service:8000' }}/scrape-reactions",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"target_date\": \"{{ $json.targetDate }}\",\n  \"group_chat_id\": \"{{ $env.FB_GROUP_CHAT_ID || '123456789' }}\"\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "7ab1024e-b5c4-42b7-a3cf-7b65345a9003",
+      "name": "Scrape Reactions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Step 3: Switch/Math Node (0-3 players=0 courts, 4-5=2 courts, 6-7=3 courts)\nconst scrapeResult = $input.first().json;\nconst players = scrapeResult.players || [];\nconst count = scrapeResult.player_count !== undefined ? scrapeResult.player_count : players.length;\n\nlet requiredCourts = 0;\nif (count >= 6) {\n  requiredCourts = 3;\n} else if (count >= 4) {\n  requiredCourts = 2;\n} else {\n  requiredCourts = 0;\n}\n\nreturn [{\n  json: {\n    ...scrapeResult,\n    player_count: count,\n    required_courts: requiredCourts,\n    decision_rule: `${count} players -> ${requiredCourts} courts`\n  }\n}];"
+      },
+      "id": "8c5912a7-f938-4e89-9dbb-8d54231a9004",
+      "name": "Calculate Required Courts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        940,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.PLAYWRIGHT_API_URL || 'http://playwright-service:8000' }}/sync-courts",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"target_date\": \"{{ $json.target_date }}\",\n  \"required_courts\": {{ $json.required_courts }}\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "a9024f33-7e21-4f10-91cc-5e92113b9005",
+      "name": "Sync Courts (Book/Cancel Delta)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1180,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "d04984f8-9a3c-42b7-a0f1-026d36d22b2b",
+              "leftValue": "={{ $json.courts_changed }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "f510a82b-9233-40a8-b6e8-2326712c9006",
+      "name": "IF: Court Count Changed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1420,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Step 6: Format text update for Messenger group\nconst syncData = $input.first().json;\nconst targetDate = syncData.target_date;\nconst currentBooked = syncData.current_booked;\nconst prevBooked = syncData.previous_booked;\nconst delta = syncData.delta;\nconst bookedCourts = syncData.booked_courts || [];\n\nlet messageText = `🎾 Squash Update for Tuesday (${targetDate}):\\n`;\n\nif (currentBooked > 0) {\n  messageText += `We now have ${currentBooked} court(s) booked! (Change: ${delta > 0 ? '+' : ''}${delta})\\n`;\n  if (bookedCourts.length > 0) {\n    messageText += `Reserved: ${bookedCourts.join(', ')}\\n`;\n  }\n  messageText += `Total cost: ${syncData.total_cost} PLN.`;\n} else {\n  messageText += `Attendance dropped below threshold. All courts have been released for Tuesday.`;\n}\n\nreturn [{\n  json: {\n    group_chat_id: $env.FB_GROUP_CHAT_ID || '123456789',\n    message: messageText,\n    summary: {\n      target_date: targetDate,\n      previous_booked: prevBooked,\n      current_booked: currentBooked,\n      delta: delta\n    }\n  }\n}];"
+      },
+      "id": "bc338291-a67b-4df1-8e99-4d64319a9007",
+      "name": "Format Messenger Update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.PLAYWRIGHT_API_URL || 'http://playwright-service:8000' }}/send-message",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"group_chat_id\": \"{{ $json.group_chat_id }}\",\n  \"message\": \"{{ $json.message }}\"\n}",
+        "options": {
+          "timeout": 35000
+        }
+      },
+      "id": "c762514d-176f-4029-9e8c-5290b24d9008",
+      "name": "Send Update to Messenger",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1920,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Court count did not change -> no message needed, stop cleanly.\nreturn [{\n  json: {\n    status: 'No court change detected. Notification skipped.',\n    current_booked: $input.first().json.current_booked\n  }\n}];"
+      },
+      "id": "df71904a-81a2-4a0b-99f1-6789231a9009",
+      "name": "Stop (No Change)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger (Thu-Mon 18:00)": {
+      "main": [
+        [
+          {
+            "node": "Calculate Upcoming Tuesday",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Upcoming Tuesday": {
+      "main": [
+        [
+          {
+            "node": "Scrape Reactions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape Reactions": {
+      "main": [
+        [
+          {
+            "node": "Calculate Required Courts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Required Courts": {
+      "main": [
+        [
+          {
+            "node": "Sync Courts (Book/Cancel Delta)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sync Courts (Book/Cancel Delta)": {
+      "main": [
+        [
+          {
+            "node": "IF: Court Count Changed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Court Count Changed?": {
+      "main": [
+        [
+          {
+            "node": "Format Messenger Update",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop (No Change)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Messenger Update": {
+      "main": [
+        [
+          {
+            "node": "Send Update to Messenger",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "Squash Automation"
+    }
+  ]
+}

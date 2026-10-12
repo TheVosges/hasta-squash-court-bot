@@ -1,0 +1,201 @@
+{
+  "name": "Workflow 2: Wednesday Settlement",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 10 * * 3"
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-e5f6-47a8-b9c0-112233445501",
+      "name": "Schedule Trigger (Wed 10:00 AM)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Step 1: Calculate yesterday's date (the Tuesday that just passed)\nconst now = new Date();\nconst yesterday = new Date(now);\nyesterday.setDate(now.getDate() - 1);\n\nconst targetDate = yesterday.toISOString().split('T')[0];\nconst settlementDate = now.toISOString().split('T')[0];\n\nreturn [{\n  json: {\n    targetDate: targetDate,\n    settlementDate: settlementDate\n  }\n}];"
+      },
+      "id": "a1b2c3d4-e5f6-47a8-b9c0-112233445502",
+      "name": "Calculate Yesterday (Tuesday)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.PLAYWRIGHT_API_URL || 'http://playwright-service:8000' }}/scrape-reactions",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"target_date\": \"{{ $json.targetDate }}\",\n  \"group_chat_id\": \"{{ $env.FB_GROUP_CHAT_ID || '123456789' }}\"\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "a1b2c3d4-e5f6-47a8-b9c0-112233445503",
+      "name": "Scrape Attendees (Reactions)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.PLAYWRIGHT_API_URL || 'http://playwright-service:8000' }}/sync-courts",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"target_date\": \"{{ $json.target_date }}\",\n  \"required_courts\": -1,\n  \"dry_run\": true\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "a1b2c3d4-e5f6-47a8-b9c0-112233445504",
+      "name": "Fetch Final Total Cost & Cashback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        940,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Step 4: Code Node Math: (Total Cost - Cashback Balance) / Number of Players\nconst attendeesNode = $('Scrape Attendees (Reactions)').first().json;\nconst syncNode = $input.first().json;\n\nconst players = attendeesNode.players || [];\nconst playerCount = players.length > 0 ? players.length : (attendeesNode.player_count || 1);\n\nconst totalCost = Number(syncNode.total_cost || 0);\nconst cashbackBalance = Number(syncNode.cashback_balance || 0);\n\nconst netTotal = Math.max(0, totalCost - cashbackBalance);\nconst perPerson = Number((netTotal / playerCount).toFixed(2));\n\nreturn [{\n  json: {\n    targetDate: syncNode.target_date,\n    players: players,\n    playerCount: playerCount,\n    totalCost: totalCost.toFixed(2),\n    cashbackBalance: cashbackBalance.toFixed(2),\n    netTotal: netTotal.toFixed(2),\n    perPerson: perPerson.toFixed(2)\n  }\n}];"
+      },
+      "id": "a1b2c3d4-e5f6-47a8-b9c0-112233445505",
+      "name": "Calculate Settlement Math",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1180,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Step 5: Format settlement notification message\nconst calc = $input.first().json;\nconst players = calc.players || [];\n\n// Format player mentions\nconst playerMentions = players.length > 0 \n  ? players.map(p => `@${p}`).join(', ')\n  : 'everyone';\n\nconst myBlikNumber = $env.BLIK_PHONE_NUMBER || '+48 123 456 789';\nconst revolutLink = $env.REVOLUT_LINK || 'https://revolut.me/myuser';\n\nconst message = `Thanks for playing yesterday! The total was ${calc.totalCost} PLN minus ${calc.cashbackBalance} PLN. That is ${calc.perPerson} PLN per person. ${playerMentions}, please send Blik to ${myBlikNumber} or use this link: ${revolutLink}`;\n\nreturn [{\n  json: {\n    group_chat_id: $env.FB_GROUP_CHAT_ID || '123456789',\n    message: message,\n    settlement_summary: calc\n  }\n}];"
+      },
+      "id": "a1b2c3d4-e5f6-47a8-b9c0-112233445506",
+      "name": "Format Settlement Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1420,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.PLAYWRIGHT_API_URL || 'http://playwright-service:8000' }}/send-message",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"group_chat_id\": \"{{ $json.group_chat_id }}\",\n  \"message\": \"{{ $json.message }}\"\n}",
+        "options": {
+          "timeout": 35000
+        }
+      },
+      "id": "a1b2c3d4-e5f6-47a8-b9c0-112233445507",
+      "name": "Post Settlement to Messenger Group",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1660,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger (Wed 10:00 AM)": {
+      "main": [
+        [
+          {
+            "node": "Calculate Yesterday (Tuesday)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Yesterday (Tuesday)": {
+      "main": [
+        [
+          {
+            "node": "Scrape Attendees (Reactions)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape Attendees (Reactions)": {
+      "main": [
+        [
+          {
+            "node": "Fetch Final Total Cost & Cashback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Final Total Cost & Cashback": {
+      "main": [
+        [
+          {
+            "node": "Calculate Settlement Math",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Settlement Math": {
+      "main": [
+        [
+          {
+            "node": "Format Settlement Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Settlement Message": {
+      "main": [
+        [
+          {
+            "node": "Post Settlement to Messenger Group",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "Squash Settlement"
+    }
+  ]
+}

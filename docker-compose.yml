@@ -1,0 +1,88 @@
+version: "3.8"
+
+networks:
+  hasta-network:
+    name: hasta-network
+    driver: bridge
+
+volumes:
+  browser_data:
+    name: hasta_browser_data
+  n8n_data:
+    name: hasta_n8n_data
+
+services:
+  playwright-service:
+    build:
+      context: ./service
+      dockerfile: Dockerfile
+    container_name: playwright-service
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - PYTHONUNBUFFERED=1
+      - BROWSER_DATA_DIR=/app/browser_data
+      - PLAYWRIGHT_HEADLESS=true
+      - FB_BASE_URL=https://mbasic.facebook.com
+      - FB_GROUP_CHAT_ID=${FB_GROUP_CHAT_ID:-}
+      - FB_COOKIES_FILE=/app/browser_data/fb_cookies.json
+      - HASTA_USERNAME=${HASTA_USERNAME:-}
+      - HASTA_PASSWORD=${HASTA_PASSWORD:-}
+      - TZ=Europe/Warsaw
+    volumes:
+      # Shared persistent browser volume (preserves login cookies & browser context)
+      - browser_data:/app/browser_data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 20s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    networks:
+      - hasta-network
+    # CasaOS App specification labels
+    labels:
+      icon: "https://playwright.dev/img/playwright-logo.svg"
+      casaos.app.title: "Playwright Automation API"
+      casaos.app.author: "Hasta Bot"
+      casaos.app.category: "Automation"
+      casaos.app.port_map: "8000"
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: hasta-n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    depends_on:
+      playwright-service:
+        condition: service_healthy
+    environment:
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - GENERIC_TIMEZONE=Europe/Warsaw
+      - TZ=Europe/Warsaw
+      - N8N_DEFAULT_BINARY_DATA_MODE=filesystem
+      - EXECUTIONS_DATA_PRUNE=true
+      - EXECUTIONS_DATA_MAX_AGE=168
+      # Inter-container connectivity & automation secrets
+      - PLAYWRIGHT_API_URL=http://playwright-service:8000
+      - FB_GROUP_CHAT_ID=${FB_GROUP_CHAT_ID:-}
+      - BLIK_PHONE_NUMBER=${BLIK_PHONE_NUMBER:-+48 123 456 789}
+      - REVOLUT_LINK=${REVOLUT_LINK:-https://revolut.me/example}
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:-hasta_squash_secure_key_123456}
+    volumes:
+      # n8n persistent workflow and execution database
+      - n8n_data:/home/node/.n8n
+      # Shared persistent browser volume for inspection or local file transfers
+      - browser_data:/browser_data:ro
+    networks:
+      - hasta-network
+    # CasaOS App specification labels
+    labels:
+      icon: "https://n8n.io/favicon.ico"
+      casaos.app.title: "Hasta n8n Orchestrator"
+      casaos.app.author: "Hasta Bot"
+      casaos.app.category: "Automation"
+      casaos.app.port_map: "5678"
