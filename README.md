@@ -39,11 +39,13 @@ flowchart TD
 
 | Endpoint | Method | Payload / Parameters | Description |
 |---|---|---|---|
+| `/login` | `POST` | `{"email": "...", "password": "..."}` | Automated browser login via Playwright using credentials (or uses `.env`). |
+| `/submit-2fa` | `POST` | `{"code": "123456"}` | Submits 6-digit checkpoint 2FA code and confirms "Remember Browser". |
 | `/send-message` | `POST` | `{"group_chat_id": "...", "message": "..."}` | Dispatches a message directly into a Messenger group via `mbasic.facebook.com`. |
 | `/scrape-reactions` | `POST` | `{"target_date": "...", "group_chat_id": "..."}` | Scrapes poll reactions to extract attendee names and counts. |
 | `/sync-courts` | `POST` | `{"target_date": "...", "required_courts": X}` | Books/cancels courts to match requirements, or retrieves cost and cashback balance (`dry_run: true`). |
 | `/session-status` | `GET` | *None* | Verifies if persistent session is authenticated on Facebook. |
-| `/import-cookies` | `POST` | `{"cookies": [...]}` | Injects exported cookies directly into persistent storage. |
+| `/import-cookies` | `POST` | `{"cookies": [...]}` | Injects exported cookies directly into persistent storage (optional fallback). |
 | `/health` | `GET` | *None* | Container healthcheck endpoint. |
 
 ---
@@ -133,25 +135,44 @@ docker compose logs -f
 ```
 
 ### 4. Authenticate Facebook (One-Time Setup)
-Because Facebook requires a logged-in session, you can authenticate in either of two seamless ways:
 
-#### Option A: Inject Session Cookies (Recommended)
-1. In your desktop browser, log into Facebook.
-2. Use an extension like **EditThisCookie** or **Cookie-Editor** to export cookies for `.facebook.com` as JSON.
-3. Post the JSON to your CasaOS FastAPI endpoint:
+#### Option A: Fully Automated Credential Login (Recommended - No Cookie Copying!)
+Simply provide your Facebook credentials in `.env`:
+```ini
+FB_EMAIL=your_facebook_email_or_phone@example.com
+FB_PASSWORD=your_facebook_password
+```
+
+1. **Trigger Automated Login**:
    ```bash
-   curl -X POST http://<casaos-ip>:8000/import-cookies \
-     -H "Content-Type: application/json" \
-     -d '{"cookies": [ <paste your cookies json here> ]}'
+   curl -X POST http://<casaos-ip>:8000/login
    ```
-4. Verify authentication status:
+   *Playwright opens Chromium in the background, inputs your email and password, handles cookie banners, and clicks "Remember Browser".*
+
+2. **If Facebook requests a 2FA code (SMS / Authenticator app)**:
+   The endpoint responds with `{"status": "2fa_required"}`. Simply submit your 6-digit code:
+   ```bash
+   curl -X POST http://<casaos-ip>:8000/submit-2fa \
+     -H "Content-Type: application/json" \
+     -d '{"code": "123456"}'
+   ```
+   *Playwright types the code, confirms "Save Browser", and permanently stores the authenticated session in the `hasta_browser_data` volume!*
+
+3. **Verify authentication status**:
    ```bash
    curl http://<casaos-ip>:8000/session-status
    ```
    *Expected response:* `{"is_facebook_authenticated": true, ...}`
 
-#### Option B: Persistent User Directory
-The `hasta_browser_data` Docker volume preserves all cookies, local storage, and session tokens across container rebuilds and server reboots.
+#### Option B: Manual Cookie Injection (Alternative Fallback)
+If you prefer exporting cookies from your desktop browser:
+1. Export cookies for `.facebook.com` using the **Cookie-Editor** extension.
+2. Post the JSON array to:
+   ```bash
+   curl -X POST http://<casaos-ip>:8000/import-cookies \
+     -H "Content-Type: application/json" \
+     -d '{"cookies": [ <paste your cookies json here> ]}'
+   ```
 
 ### 5. Import Workflows in n8n
 1. Open n8n in your browser: `http://<casaos-ip>:5678`.

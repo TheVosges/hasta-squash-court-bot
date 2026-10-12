@@ -55,6 +55,8 @@ async def root():
         "version": settings.APP_VERSION,
         "docs_url": "/docs",
         "endpoints": [
+            "POST /login",
+            "POST /submit-2fa",
             "POST /send-message",
             "POST /scrape-reactions",
             "POST /sync-courts",

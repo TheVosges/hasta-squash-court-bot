@@ -59,6 +59,11 @@ async def scrape_reactions(request: ScrapeReactionsRequest):
             await page.goto(target_url, wait_until="domcontentloaded")
             await browser_manager.handle_cookie_consent(page)
             is_logged_in = await browser_manager.check_is_logged_in(page)
+            if not is_logged_in and settings.FB_EMAIL and settings.FB_PASSWORD:
+                login_res = await browser_manager.login_with_credentials()
+                if login_res.get("status") == "success":
+                    await page.goto(target_url, wait_until="domcontentloaded")
+                    is_logged_in = await browser_manager.check_is_logged_in(page)
 
             if is_logged_in:
                 # Look for poll options or reaction links on mbasic

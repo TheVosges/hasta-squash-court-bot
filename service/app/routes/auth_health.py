@@ -1,6 +1,6 @@
 import logging
 import os
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 from app.config import settings
@@ -83,3 +83,56 @@ async def import_cookies(request: ImportCookiesRequest):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to save cookies: {str(e)}",
         )
+
+
+class LoginRequest(BaseModel):
+    email: Optional[str] = Field(
+        default=None,
+        description="Facebook email or phone number. Defaults to FB_EMAIL from environment."
+    )
+    password: Optional[str] = Field(
+        default=None,
+        description="Facebook password. Defaults to FB_PASSWORD from environment."
+    )
+
+
+class Submit2FARequest(BaseModel):
+    code: str = Field(
+        ...,
+        description="6-digit verification code from authenticator app or SMS."
+    )
+
+
+@router.post(
+    "/login",
+    summary="Automated login using email and password via Playwright",
+)
+async def login(request: LoginRequest):
+    result = await browser_manager.login_with_credentials(
+        email=request.email,
+        password=request.password,
+    )
+    if result.get("status") == "error":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=result.get("message", "Login failed"),
+        )
+    return result
+
+
+@router.post(
+    "/submit-2fa",
+    summary="Submit 2FA verification code to checkpoint",
+)
+async def submit_2fa(request: Submit2FARequest):
+    if not request.code.strip():
+        raise HTTPException(status_code=400, detail="2FA code cannot be empty")
+
+    result = await browser_manager.submit_2fa_code(request.code)
+    if result.get("status") == "error":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=result.get("message", "2FA submission failed"),
+        )
+    return result
+

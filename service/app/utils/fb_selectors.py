@@ -28,6 +28,56 @@ LOGIN_INDICATORS = [
     'input[value*="Zaloguj się"]',
 ]
 
+# Login Form Input Selectors
+EMAIL_INPUT_SELECTORS = [
+    'input[name="email"]',
+    'input[type="email"]',
+    'input[name="username"]',
+]
+
+PASSWORD_INPUT_SELECTORS = [
+    'input[name="pass"]',
+    'input[type="password"]',
+]
+
+LOGIN_SUBMIT_SELECTORS = [
+    'input[type="submit"][name="login"]',
+    'input[type="submit"][value*="Log In"]',
+    'input[type="submit"][value*="Zaloguj"]',
+    'input[name="login"]',
+    'button[name="login"]',
+    'form[action*="/login/"] input[type="submit"]',
+    'input[type="submit"]',
+]
+
+# Two-Factor (2FA) / Checkpoint Code Selectors
+TWO_FACTOR_INPUT_SELECTORS = [
+    'input[name="approvals_code"]',
+    'input[id="approvals_code"]',
+    'input[name*="code"]',
+    'input[type="tel"]',
+    'input[type="number"]',
+]
+
+TWO_FACTOR_SUBMIT_SELECTORS = [
+    'input[name="submit[Submit Code]"]',
+    'input[type="submit"][value*="Submit Code"]',
+    'input[type="submit"][value*="Prześlij kod"]',
+    'input[type="submit"][value*="Kontynuuj"]',
+    'input[type="submit"][value*="Continue"]',
+    'input[type="submit"][value*="Dalej"]',
+    'input[type="submit"]',
+]
+
+# Save Device / Post-Login Prompt Selectors
+SAVE_DEVICE_SELECTORS = [
+    'input[type="radio"][value="save_device"]',
+    'input[type="radio"][value="save"]',
+    'input[value*="OK"]',
+    'a:has-text("OK")',
+    'input[type="submit"][value*="OK"]',
+]
+
 # Message Compose Textarea Selectors
 COMPOSER_SELECTORS = [
     'textarea[name="body"]',

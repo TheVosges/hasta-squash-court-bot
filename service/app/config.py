@@ -43,6 +43,8 @@ class Settings(BaseConfig):
     FB_BASE_URL: str = os.getenv("FB_BASE_URL", "https://mbasic.facebook.com")
     DEFAULT_GROUP_CHAT_ID: Optional[str] = os.getenv("FB_GROUP_CHAT_ID", None)
     FB_COOKIES_FILE: Optional[str] = os.getenv("FB_COOKIES_FILE", "/app/browser_data/fb_cookies.json")
+    FB_EMAIL: Optional[str] = os.getenv("FB_EMAIL", None)
+    FB_PASSWORD: Optional[str] = os.getenv("FB_PASSWORD", None)
 
     # Squash Club (Hasta la Vista / Club System)
     HASTA_BASE_URL: str = os.getenv("HASTA_BASE_URL", "https://system.hastalavista.pl")

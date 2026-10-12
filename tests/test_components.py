@@ -11,10 +11,16 @@ from app.utils.fb_selectors import (
     COMPOSER_SELECTORS,
     SEND_BUTTON_SELECTORS,
     COOKIE_SUBMIT_SELECTORS,
+    EMAIL_INPUT_SELECTORS,
+    PASSWORD_INPUT_SELECTORS,
+    LOGIN_SUBMIT_SELECTORS,
+    TWO_FACTOR_INPUT_SELECTORS,
+    TWO_FACTOR_SUBMIT_SELECTORS,
 )
 from app.routes.messenger import SendMessageRequest, SendMessageResponse
 from app.routes.reactions import ScrapeReactionsRequest, ScrapeReactionsResponse
 from app.routes.courts import SyncCourtsRequest, SyncCourtsResponse
+from app.routes.auth_health import LoginRequest, Submit2FARequest
 
 
 def test_url_formatting():
@@ -34,8 +40,14 @@ def test_selectors_exist():
     assert len(COMPOSER_SELECTORS) >= 3
     assert len(SEND_BUTTON_SELECTORS) >= 4
     assert len(COOKIE_SUBMIT_SELECTORS) >= 4
+    assert len(EMAIL_INPUT_SELECTORS) >= 2
+    assert len(PASSWORD_INPUT_SELECTORS) >= 2
+    assert len(LOGIN_SUBMIT_SELECTORS) >= 3
+    assert len(TWO_FACTOR_INPUT_SELECTORS) >= 3
+    assert len(TWO_FACTOR_SUBMIT_SELECTORS) >= 3
     assert "textarea[name=\"body\"]" in COMPOSER_SELECTORS
     print("  [OK] DOM selectors defined and verified.")
+
 
 
 def test_pydantic_models():
@@ -84,6 +96,15 @@ def test_pydantic_models():
     )
     assert court_res.courts_changed is True
     assert court_res.total_cost == 160.0
+
+    # Login & 2FA
+    log_req = LoginRequest(email="test@example.com", password="secretpassword")
+    assert log_req.email == "test@example.com"
+    assert log_req.password == "secretpassword"
+
+    two_fa_req = Submit2FARequest(code="123456")
+    assert two_fa_req.code == "123456"
+
     print("  [OK] Pydantic schemas validated.")
 
 

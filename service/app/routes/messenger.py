@@ -59,11 +59,25 @@ async def send_message(request: SendMessageRequest):
             # 3. Check for active login session
             is_logged_in = await browser_manager.check_is_logged_in(page)
             if not is_logged_in:
+                logger.info("Session not authenticated. Checking for automatic login credentials...")
+                if settings.FB_EMAIL and settings.FB_PASSWORD:
+                    login_res = await browser_manager.login_with_credentials()
+                    if login_res.get("status") == "success":
+                        logger.info("Automatic login succeeded! Reloading thread URL...")
+                        await page.goto(target_url, wait_until="domcontentloaded")
+                        is_logged_in = await browser_manager.check_is_logged_in(page)
+                    elif login_res.get("status") == "2fa_required":
+                        raise HTTPException(
+                            status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail="Facebook 2FA required. Please submit your 6-digit code to POST /submit-2fa with {'code': '123456'}.",
+                        )
+
+            if not is_logged_in:
                 raise HTTPException(
                     status_code=status.HTTP_401_UNAUTHORIZED,
                     detail=(
-                        "Facebook session not authenticated or expired. "
-                        "Please provide session cookies via /import-cookies or populate the browser_data volume."
+                        "Facebook session not authenticated. "
+                        "Please configure FB_EMAIL & FB_PASSWORD in .env or call POST /login."
                     ),
                 )
 

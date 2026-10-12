@@ -27,6 +27,8 @@ services:
       - FB_BASE_URL=https://mbasic.facebook.com
       - FB_GROUP_CHAT_ID=${FB_GROUP_CHAT_ID:-}
       - FB_COOKIES_FILE=/app/browser_data/fb_cookies.json
+      - FB_EMAIL=${FB_EMAIL:-}
+      - FB_PASSWORD=${FB_PASSWORD:-}
       - HASTA_USERNAME=${HASTA_USERNAME:-}
       - HASTA_PASSWORD=${HASTA_PASSWORD:-}
       - TZ=Europe/Warsaw
